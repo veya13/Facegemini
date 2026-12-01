@@ -70,8 +70,8 @@ jobs:
                   applicationId "io.github.dias.s25exif"
                   minSdk 29
                   targetSdk 34
-                  versionCode 2
-                  versionName "1.1.0"
+                  versionCode 3
+                  versionName "1.2.0"
               }
               buildTypes {
                   release {
@@ -120,7 +120,7 @@ jobs:
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <string name="app_name">S25 Ultra Camera EXIF</string>
-              <string name="xposed_description">Replaces SM-G998B metadata with Samsung SM-S938B / Galaxy S25 Ultra on saved photos &amp; videos.</string>
+              <string name="xposed_description">Mengubah EXIF kamera ke Samsung Galaxy S25 Ultra (One UI 9.0) dan F1.8 ke F1.7 (Vector / LSPosed).</string>
           </resources>
           EOF
 
@@ -176,7 +176,8 @@ jobs:
           public class ExifSpoofHook implements IXposedHookLoadPackage {
               private static final String MODULE_PKG = "io.github.dias.s25exif";
               private static final String PREF_NAME = "s25_exif_prefs";
-              private static final String KEY_MODE = "spoof_mode";
+              private static final String KEY_MODE = "spoof_mode_v2";
+              private static final String KEY_SPOOF_F17 = "spoof_f17";
 
               private static final byte[] NEW_MODEL_8 = "SM-S938B".getBytes(StandardCharsets.US_ASCII);
               private static final ConcurrentHashMap<String, Long> RECENTLY_PATCHED = new ConcurrentHashMap<>();
@@ -185,20 +186,32 @@ jobs:
               private static FileObserver dcimObserver;
               private static Context appContext;
 
-              private static int getMode() {
+              private static void reloadPrefs() {
                   if (prefs == null) {
                       prefs = new XSharedPreferences(MODULE_PKG, PREF_NAME);
                   }
                   prefs.reload();
+              }
+
+              // Mode 0 (Recommended): "Samsung Galaxy S25 Ultra" (Asli One UI 8.5 / 9.0)
+              // Mode 1: "Samsung SM-S938B" (Asli One UI 7 / 8.0)
+              // Mode 2: "Galaxy S25 Ultra" (Tanpa tulisan Samsung)
+              private static int getMode() {
+                  reloadPrefs();
                   return prefs.getInt(KEY_MODE, 0);
+              }
+
+              private static boolean shouldSpoofApertureF17() {
+                  reloadPrefs();
+                  return prefs.getBoolean(KEY_SPOOF_F17, true);
               }
 
               private static String getTargetModel() {
                   int mode = getMode();
-                  if (mode == 1 || mode == 2) {
-                      return "Galaxy S25 Ultra";
+                  if (mode == 1) {
+                      return "SM-S938B";
                   }
-                  return "SM-S938B";
+                  return "Galaxy S25 Ultra";
               }
 
               private static String getTargetMake() {
@@ -220,7 +233,6 @@ jobs:
                   boolean modified = false;
                   int limit = len - 8;
                   for (int i = 0; i <= limit; i++) {
-                      // Matches "SM-G998B", "SM-G998U", "SM-G998N", "SM-G9980", etc.
                       if (buf[i] == 'S'
                               && buf[i + 1] == 'M'
                               && buf[i + 2] == '-'
@@ -241,10 +253,9 @@ jobs:
                       long fileLen = raf.length();
                       if (fileLen < 16) return;
 
-                      int chunkSize = (int) Math.min(fileLen, 524288L); // 512 KB head & tail
+                      int chunkSize = (int) Math.min(fileLen, 524288L);
                       byte[] buf = new byte[chunkSize];
 
-                      // 1. Scan & patch file header (JPEG/HEIC EXIF & MP4 ftyp/moov)
                       raf.seek(0);
                       int headRead = raf.read(buf, 0, chunkSize);
                       if (headRead > 8 && replaceModelInBuffer(buf, headRead)) {
@@ -252,7 +263,6 @@ jobs:
                           raf.write(buf, 0, headRead);
                       }
 
-                      // 2. Scan & patch file tail (MP4 moov/udta/SEFT boxes)
                       if (fileLen > chunkSize) {
                           long tailOffset = fileLen - chunkSize;
                           raf.seek(tailOffset);
@@ -284,20 +294,30 @@ jobs:
                   boolean isVideo = lower.endsWith(".mp4") || lower.endsWith(".mov");
                   if (!isImage && !isVideo) return;
 
-                  // Always patch 8-byte binary model first (works for both images & MP4)
+                  // 1. Patch binary 8-byte model (berfungsi untuk MP4 & track Motion Photo)
                   patchBinaryInPlace(file);
 
-                  // For images, also apply ExifInterface so custom string lengths ("Galaxy S25 Ultra") work cleanly
+                  // 2. Patch penuh tag EXIF pada foto (Make, Model, dan F1.8 -> F1.7)
                   if (isImage) {
                       try {
                           ExifInterface exif = new ExifInterface(file);
                           exif.setAttribute(ExifInterface.TAG_MODEL, getTargetModel());
+
                           String make = getTargetMake();
                           if (make == null || make.isEmpty()) {
                               exif.setAttribute(ExifInterface.TAG_MAKE, null);
                           } else {
                               exif.setAttribute(ExifInterface.TAG_MAKE, make);
                           }
+
+                          if (shouldSpoofApertureF17()) {
+                              String fNum = exif.getAttribute(ExifInterface.TAG_F_NUMBER);
+                              if (fNum != null && (fNum.trim().startsWith("1.8") || "1.80".equals(fNum.trim()))) {
+                                  exif.setAttribute(ExifInterface.TAG_F_NUMBER, "1.7");
+                                  exif.setAttribute(ExifInterface.TAG_APERTURE_VALUE, "153/100");
+                              }
+                          }
+
                           exif.saveAttributes();
                       } catch (Throwable t) {
                           XposedBridge.log("S25ExifSpoof: ExifInterface error: " + t.getMessage());
@@ -357,17 +377,14 @@ jobs:
                       }
                   };
                   dcimObserver.startWatching();
-                  XposedBridge.log("S25ExifSpoof: Watching " + cameraDir.getAbsolutePath());
               }
 
               @Override
               public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
                   if (MODULE_PKG.equals(lpparam.packageName)) return;
 
-                  XposedBridge.log("S25ExifSpoof: Active in " + lpparam.packageName);
                   patchBuildFields();
 
-                  // 1. Capture Context & start DCIM/Camera watcher
                   try {
                       XposedHelpers.findAndHookMethod(
                           Application.class,
@@ -382,7 +399,6 @@ jobs:
                       );
                   } catch (Throwable ignored) {}
 
-                  // 2. Intercept ContentResolver.update BEFORE MediaStore clears is_pending=0
                   try {
                       XposedHelpers.findAndHookMethod(
                           ContentResolver.class,
@@ -424,7 +440,6 @@ jobs:
                       );
                   } catch (Throwable ignored) {}
 
-                  // 3. Spoof SystemProperties & ExifInterface
                   try {
                       Class<?> sysProps = XposedHelpers.findClass("android.os.SystemProperties", lpparam.classLoader);
                       XC_MethodHook propHook = new XC_MethodHook() {
@@ -461,6 +476,7 @@ jobs:
           import android.graphics.Color;
           import android.graphics.Typeface;
           import android.os.Bundle;
+          import android.widget.CheckBox;
           import android.widget.LinearLayout;
           import android.widget.RadioButton;
           import android.widget.RadioGroup;
@@ -469,7 +485,8 @@ jobs:
 
           public class MainActivity extends Activity {
               private static final String PREF_NAME = "s25_exif_prefs";
-              private static final String KEY_MODE = "spoof_mode";
+              private static final String KEY_MODE = "spoof_mode_v2";
+              private static final String KEY_SPOOF_F17 = "spoof_f17";
 
               @SuppressWarnings("deprecation")
               private SharedPreferences getModulePrefs() {
@@ -485,6 +502,7 @@ jobs:
                   super.onCreate(savedInstanceState);
                   SharedPreferences prefs = getModulePrefs();
                   int mode = prefs.getInt(KEY_MODE, 0);
+                  boolean spoofF17 = prefs.getBoolean(KEY_SPOOF_F17, true);
 
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
@@ -493,14 +511,14 @@ jobs:
                   root.setPadding(pad, pad * 2, pad, pad);
 
                   TextView title = new TextView(this);
-                  title.setText("S25 Ultra Camera EXIF v1.1 (Vector)");
+                  title.setText("S25 Ultra Camera EXIF v1.2 (One UI 9.0)");
                   title.setTextColor(Color.WHITE);
                   title.setTextSize(20f);
                   title.setTypeface(Typeface.DEFAULT_BOLD);
                   root.addView(title);
 
                   TextView subtitle = new TextView(this);
-                  subtitle.setText("\nPatches saved photos & MP4 videos in DCIM/Camera from SM-G998B to Galaxy S25 Ultra.\n");
+                  subtitle.setText("\nFormat nama perangkat pada Details Samsung Gallery:\n");
                   subtitle.setTextColor(Color.parseColor("#B0B8C4"));
                   subtitle.setTextSize(14f);
                   root.addView(subtitle);
@@ -510,19 +528,19 @@ jobs:
 
                   RadioButton rb0 = new RadioButton(this);
                   rb0.setId(2000);
-                  rb0.setText("Samsung SM-S938B (Official S25 Ultra EXIF - Recommended)");
+                  rb0.setText("Samsung Galaxy S25 Ultra (Asli One UI 9.0 - Recommended)");
                   rb0.setTextColor(Color.WHITE);
                   rb0.setTextSize(15f);
 
                   RadioButton rb1 = new RadioButton(this);
                   rb1.setId(2001);
-                  rb1.setText("Samsung Galaxy S25 Ultra (Photos only; MP4 uses SM-S938B)");
+                  rb1.setText("Samsung SM-S938B (Asli One UI 7 / 8.0)");
                   rb1.setTextColor(Color.WHITE);
                   rb1.setTextSize(15f);
 
                   RadioButton rb2 = new RadioButton(this);
                   rb2.setId(2002);
-                  rb2.setText("Galaxy S25 Ultra (No 'Samsung' prefix on Photos)");
+                  rb2.setText("Galaxy S25 Ultra (Tanpa tulisan Samsung)");
                   rb2.setTextColor(Color.WHITE);
                   rb2.setTextSize(15f);
 
@@ -532,8 +550,15 @@ jobs:
                   group.check(mode == 1 ? 2001 : (mode == 2 ? 2002 : 2000));
                   root.addView(group);
 
+                  CheckBox cbF17 = new CheckBox(this);
+                  cbF17.setText("\nUbah bukaan lensa utama F1.8 menjadi F1.7 (S25 Ultra 1x)");
+                  cbF17.setTextColor(Color.parseColor("#72EFDD"));
+                  cbF17.setTextSize(15f);
+                  cbF17.setChecked(spoofF17);
+                  root.addView(cbF17);
+
                   TextView note = new TextView(this);
-                  note.setText("\nSetup:\n1. Enable module in Vector Manager.\n2. Scope Samsung Camera (com.sec.android.app.camera).\n3. Force-stop Samsung Camera once, then capture a new photo/video.");
+                  note.setText("\nCatatan:\n• Foto akan menampilkan 'Samsung Galaxy S25 Ultra' & 'F1.7'.\n• Video MP4 otomatis memakai 'Samsung SM-S938B' agar struktur header video tetap aman.\n• Paksa berhenti (Force Stop) Kamera setelah menginstal.");
                   note.setTextColor(Color.parseColor("#8E99A8"));
                   note.setTextSize(13f);
                   root.addView(note);
@@ -541,7 +566,12 @@ jobs:
                   group.setOnCheckedChangeListener((g, checkedId) -> {
                       int selected = (checkedId == 2001) ? 1 : (checkedId == 2002 ? 2 : 0);
                       prefs.edit().putInt(KEY_MODE, selected).apply();
-                      Toast.makeText(this, "Saved. Force-stop Camera to apply.", Toast.LENGTH_SHORT).show();
+                      Toast.makeText(this, "Tersimpan. Paksa berhenti Kamera untuk menerapkan.", Toast.LENGTH_SHORT).show();
+                  });
+
+                  cbF17.setOnCheckedChangeListener((btn, isChecked) -> {
+                      prefs.edit().putBoolean(KEY_SPOOF_F17, isChecked).apply();
+                      Toast.makeText(this, "Tersimpan. Paksa berhenti Kamera untuk menerapkan.", Toast.LENGTH_SHORT).show();
                   });
 
                   setContentView(root);
