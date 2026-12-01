@@ -1,4 +1,4 @@
-name: Build Vector OIS-Off APK
+name: Build Vector EIS-Only APK
 
 on:
   push:
@@ -20,7 +20,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Generate Vector OIS-Off Project
+      - name: Generate Vector EIS-Only Project
         run: |
           mkdir -p oisoff_build/app/src/main/assets
           mkdir -p oisoff_build/app/src/main/res/values
@@ -70,8 +70,8 @@ jobs:
                   applicationId "io.github.dias.oisoff"
                   minSdk 29
                   targetSdk 34
-                  versionCode 1
-                  versionName "1.0.0"
+                  versionCode 2
+                  versionName "1.1.0"
               }
               buildTypes {
                   release {
@@ -119,8 +119,8 @@ jobs:
           cat << 'EOF' > oisoff_build/app/src/main/res/values/strings.xml
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <string name="app_name">OIS Off Recorder</string>
-              <string name="xposed_description">Disables OIS when recording video in Samsung Camera (Vector / LSPosed).</string>
+              <string name="app_name">EIS Only (OIS Off)</string>
+              <string name="xposed_description">Disables OIS and forces EIS ON when recording video in Samsung Camera (Vector / LSPosed).</string>
           </resources>
           EOF
 
@@ -142,7 +142,7 @@ jobs:
               android:viewportHeight="108">
               <path android:fillColor="#1B263B" android:pathData="M0,0h108v108h-108z" />
               <path android:fillColor="#E0E1DD" android:pathData="M54,28A26,26 0 1,0 54,80A26,26 0 1,0 54,28ZM54,36A18,18 0 1,1 54,72A18,18 0 1,1 54,36Z" />
-              <path android:fillColor="#E63946" android:pathData="M34,74L74,34" android:strokeWidth="6" android:strokeColor="#E63946" />
+              <path android:fillColor="#2EC4B6" android:pathData="M34,74L74,34" android:strokeWidth="6" android:strokeColor="#2EC4B6" />
           </vector>
           EOF
 
@@ -170,7 +170,7 @@ jobs:
               private static volatile boolean isMediaRecorderActive = false;
               private static XSharedPreferences prefs;
 
-              private static boolean shouldDisableOis() {
+              private static boolean shouldForceEisOnly() {
                   if (prefs == null) {
                       prefs = new XSharedPreferences(MODULE_PKG, PREF_NAME);
                   }
@@ -178,12 +178,19 @@ jobs:
                   return prefs.getBoolean(KEY_ALWAYS_OFF, false) || isVideoTemplateActive || isMediaRecorderActive;
               }
 
-              private static void applyOisOff(Object builderObj) {
+              private static void applyEisOnly(Object builderObj) {
                   if (!(builderObj instanceof CaptureRequest.Builder)) return;
+                  CaptureRequest.Builder builder = (CaptureRequest.Builder) builderObj;
                   try {
-                      ((CaptureRequest.Builder) builderObj).set(
+                      builder.set(
                           CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
                           CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
+                      );
+                  } catch (Throwable ignored) {}
+                  try {
+                      builder.set(
+                          CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                          CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
                       );
                   } catch (Throwable ignored) {}
               }
@@ -191,7 +198,7 @@ jobs:
               @Override
               public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
                   if (MODULE_PKG.equals(lpparam.packageName)) return;
-                  XposedBridge.log("OisOffRecorder: Loaded in " + lpparam.packageName);
+                  XposedBridge.log("EisOnlyRecorder: Loaded in " + lpparam.packageName);
 
                   try {
                       XposedHelpers.findAndHookMethod(
@@ -211,7 +218,7 @@ jobs:
                                           && !isMediaRecorderActive) {
                                       isVideoTemplateActive = false;
                                   }
-                                  if (shouldDisableOis()) applyOisOff(param.getResult());
+                                  if (shouldForceEisOnly()) applyEisOnly(param.getResult());
                               }
                           }
                       );
@@ -255,10 +262,17 @@ jobs:
                                       }
                                   }
 
-                                  if (!shouldDisableOis()) return;
+                                  if (!shouldForceEisOnly()) return;
 
+                                  // Force OIS OFF
                                   if (CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE.equals(key)) {
                                       param.args[1] = CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF;
+                                      return;
+                                  }
+
+                                  // Force EIS ON
+                                  if (CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE.equals(key)) {
+                                      param.args[1] = CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON;
                                       return;
                                   }
 
@@ -266,6 +280,9 @@ jobs:
                                   if ((keyName.contains("opticalstabilization") || keyName.contains(".ois"))
                                           && val instanceof Integer) {
                                       param.args[1] = 0;
+                                  } else if ((keyName.contains("videostabilization") || keyName.contains("vdis"))
+                                          && val instanceof Integer && ((Integer) val) == 0) {
+                                      param.args[1] = 1;
                                   }
                               }
                           }
@@ -279,7 +296,7 @@ jobs:
                           new XC_MethodHook() {
                               @Override
                               protected void beforeHookedMethod(MethodHookParam param) {
-                                  if (shouldDisableOis()) applyOisOff(param.thisObject);
+                                  if (shouldForceEisOnly()) applyEisOnly(param.thisObject);
                               }
                           }
                       );
@@ -352,14 +369,14 @@ jobs:
                   root.setPadding(pad, pad * 2, pad, pad);
 
                   TextView title = new TextView(this);
-                  title.setText("OIS Off Recorder (Vector / LSPosed)");
+                  title.setText("EIS Only Recorder (OIS Off + EIS On)");
                   title.setTextColor(Color.WHITE);
                   title.setTextSize(20f);
                   title.setTypeface(Typeface.DEFAULT_BOLD);
                   root.addView(title);
 
                   TextView subtitle = new TextView(this);
-                  subtitle.setText("\nTarget: Samsung Camera (com.sec.android.app.camera)\nForces LENS_OPTICAL_STABILIZATION_MODE_OFF (0) at Camera2 HAL.\n");
+                  subtitle.setText("\nTarget: Samsung Camera (com.sec.android.app.camera)\nForces OIS OFF (0) and EIS ON (1) at Camera2 HAL.\n");
                   subtitle.setTextColor(Color.parseColor("#B0B8C4"));
                   subtitle.setTextSize(14f);
                   root.addView(subtitle);
@@ -369,13 +386,13 @@ jobs:
 
                   RadioButton rbRecordingOnly = new RadioButton(this);
                   rbRecordingOnly.setId(1001);
-                  rbRecordingOnly.setText("Disable OIS Only While Recording (Recommended)");
+                  rbRecordingOnly.setText("OIS Off + EIS On While Recording (Recommended)");
                   rbRecordingOnly.setTextColor(Color.WHITE);
                   rbRecordingOnly.setTextSize(15f);
 
                   RadioButton rbAlwaysOff = new RadioButton(this);
                   rbAlwaysOff.setId(1002);
-                  rbAlwaysOff.setText("Always Disable OIS in Scoped Camera Apps");
+                  rbAlwaysOff.setText("Always OIS Off + EIS On in Camera");
                   rbAlwaysOff.setTextColor(Color.WHITE);
                   rbAlwaysOff.setTextSize(15f);
 
@@ -385,7 +402,7 @@ jobs:
                   root.addView(group);
 
                   TextView note = new TextView(this);
-                  note.setText("\n1. Enable module in Vector Manager.\n2. Scope Samsung Camera (com.sec.android.app.camera).\n3. Force-stop Camera once after changing settings.\n4. Use 'Always Disable OIS' if S21 Ultra HAL ignores mid-session OIS switches.");
+                  note.setText("\n1. Enable module in Vector Manager.\n2. Scope Samsung Camera (com.sec.android.app.camera).\n3. Force-stop Camera once after changing settings.\n4. Use 'Always OIS Off + EIS On' if S21 Ultra HAL locks stabilization at startup.");
                   note.setTextColor(Color.parseColor("#8E99A8"));
                   note.setTextSize(13f);
                   root.addView(note);
@@ -407,6 +424,6 @@ jobs:
       - name: Upload Module APK
         uses: actions/upload-artifact@v4
         with:
-          name: Vector-OIS-Off-Recorder-APK
+          name: Vector-EIS-Only-Recorder-APK
           path: oisoff_build/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
