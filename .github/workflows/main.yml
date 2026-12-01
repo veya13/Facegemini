@@ -1,4 +1,4 @@
-name: Build Vector EIS-Only APK
+name: Build Vector S25 Ultra EXIF Spoofer
 
 on:
   push:
@@ -20,14 +20,14 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Generate Vector EIS-Only Project
+      - name: Generate Vector S25 EXIF Project
         run: |
-          mkdir -p oisoff_build/app/src/main/assets
-          mkdir -p oisoff_build/app/src/main/res/values
-          mkdir -p oisoff_build/app/src/main/res/drawable
-          mkdir -p oisoff_build/app/src/main/java/io/github/dias/oisoff
+          mkdir -p s25exif_build/app/src/main/assets
+          mkdir -p s25exif_build/app/src/main/res/values
+          mkdir -p s25exif_build/app/src/main/res/drawable
+          mkdir -p s25exif_build/app/src/main/java/io/github/dias/s25exif
 
-          cat << 'EOF' > oisoff_build/settings.gradle
+          cat << 'EOF' > s25exif_build/settings.gradle
           pluginManagement {
               repositories {
                   gradlePluginPortal()
@@ -43,35 +43,35 @@ jobs:
                   maven { url 'https://api.xposed.info/' }
               }
           }
-          rootProject.name = "VectorOisOff"
+          rootProject.name = "VectorS25Exif"
           include ':app'
           EOF
 
-          cat << 'EOF' > oisoff_build/build.gradle
+          cat << 'EOF' > s25exif_build/build.gradle
           plugins {
               id 'com.android.application' version '8.4.1' apply false
           }
           EOF
 
-          cat << 'EOF' > oisoff_build/gradle.properties
+          cat << 'EOF' > s25exif_build/gradle.properties
           org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
           android.useAndroidX=false
           android.nonTransitiveRClass=true
           EOF
 
-          cat << 'EOF' > oisoff_build/app/build.gradle
+          cat << 'EOF' > s25exif_build/app/build.gradle
           plugins {
               id 'com.android.application'
           }
           android {
-              namespace 'io.github.dias.oisoff'
+              namespace 'io.github.dias.s25exif'
               compileSdk 34
               defaultConfig {
-                  applicationId "io.github.dias.oisoff"
+                  applicationId "io.github.dias.s25exif"
                   minSdk 29
                   targetSdk 34
-                  versionCode 2
-                  versionName "1.1.0"
+                  versionCode 1
+                  versionName "1.0.0"
               }
               buildTypes {
                   release {
@@ -88,7 +88,7 @@ jobs:
           }
           EOF
 
-          cat << 'EOF' > oisoff_build/app/src/main/AndroidManifest.xml
+          cat << 'EOF' > s25exif_build/app/src/main/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <application
@@ -112,19 +112,19 @@ jobs:
           </manifest>
           EOF
 
-          cat << 'EOF' > oisoff_build/app/src/main/assets/xposed_init
-          io.github.dias.oisoff.OisHook
+          cat << 'EOF' > s25exif_build/app/src/main/assets/xposed_init
+          io.github.dias.s25exif.ExifSpoofHook
           EOF
 
-          cat << 'EOF' > oisoff_build/app/src/main/res/values/strings.xml
+          cat << 'EOF' > s25exif_build/app/src/main/res/values/strings.xml
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <string name="app_name">EIS Only (OIS Off)</string>
-              <string name="xposed_description">Disables OIS and forces EIS ON when recording video in Samsung Camera (Vector / LSPosed).</string>
+              <string name="app_name">S25 Ultra Camera EXIF</string>
+              <string name="xposed_description">Mengubah EXIF kamera dari SM-G998B menjadi Samsung SM-S938B / Galaxy S25 Ultra (Vector / LSPosed).</string>
           </resources>
           EOF
 
-          cat << 'EOF' > oisoff_build/app/src/main/res/values/arrays.xml
+          cat << 'EOF' > s25exif_build/app/src/main/res/values/arrays.xml
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <string-array name="xposed_scope">
@@ -133,27 +133,26 @@ jobs:
           </resources>
           EOF
 
-          cat << 'EOF' > oisoff_build/app/src/main/res/drawable/ic_launcher.xml
+          cat << 'EOF' > s25exif_build/app/src/main/res/drawable/ic_launcher.xml
           <?xml version="1.0" encoding="utf-8"?>
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp"
               android:height="108dp"
               android:viewportWidth="108"
               android:viewportHeight="108">
-              <path android:fillColor="#1B263B" android:pathData="M0,0h108v108h-108z" />
-              <path android:fillColor="#E0E1DD" android:pathData="M54,28A26,26 0 1,0 54,80A26,26 0 1,0 54,28ZM54,36A18,18 0 1,1 54,72A18,18 0 1,1 54,36Z" />
-              <path android:fillColor="#2EC4B6" android:pathData="M34,74L74,34" android:strokeWidth="6" android:strokeColor="#2EC4B6" />
+              <path android:fillColor="#0D1B2A" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#E0E1DD" android:pathData="M54,30A24,24 0 1,0 54,78A24,24 0 1,0 54,30ZM54,38A16,16 0 1,1 54,70A16,16 0 1,1 54,38Z" />
+              <path android:fillColor="#3A86FF" android:pathData="M48,48h12v12h-12z" />
           </vector>
           EOF
 
-          cat << 'EOF' > oisoff_build/app/src/main/java/io/github/dias/oisoff/OisHook.java
-          package io.github.dias.oisoff;
+          cat << 'EOF' > s25exif_build/app/src/main/java/io/github/dias/s25exif/ExifSpoofHook.java
+          package io.github.dias.s25exif;
 
-          import android.hardware.camera2.CameraDevice;
-          import android.hardware.camera2.CameraMetadata;
-          import android.hardware.camera2.CaptureRequest;
-          import android.media.MediaRecorder;
-          import java.util.Locale;
+          import android.media.ExifInterface;
+          import android.os.Build;
+          import java.io.FileOutputStream;
+          import java.nio.charset.StandardCharsets;
           import de.robv.android.xposed.IXposedHookLoadPackage;
           import de.robv.android.xposed.XC_MethodHook;
           import de.robv.android.xposed.XSharedPreferences;
@@ -161,175 +160,173 @@ jobs:
           import de.robv.android.xposed.XposedHelpers;
           import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
-          public class OisHook implements IXposedHookLoadPackage {
-              private static final String MODULE_PKG = "io.github.dias.oisoff";
-              private static final String PREF_NAME = "ois_prefs";
-              private static final String KEY_ALWAYS_OFF = "always_off";
+          public class ExifSpoofHook implements IXposedHookLoadPackage {
+              private static final String MODULE_PKG = "io.github.dias.s25exif";
+              private static final String PREF_NAME = "s25_exif_prefs";
+              private static final String KEY_MODE = "spoof_mode";
 
-              private static volatile boolean isVideoTemplateActive = false;
-              private static volatile boolean isMediaRecorderActive = false;
+              private static final byte[] OLD_MODEL_BYTES = "SM-G998B".getBytes(StandardCharsets.US_ASCII);
+              private static final byte[] NEW_MODEL_BYTES = "SM-S938B".getBytes(StandardCharsets.US_ASCII);
+
               private static XSharedPreferences prefs;
 
-              private static boolean shouldForceEisOnly() {
+              private static int getMode() {
                   if (prefs == null) {
                       prefs = new XSharedPreferences(MODULE_PKG, PREF_NAME);
                   }
                   prefs.reload();
-                  return prefs.getBoolean(KEY_ALWAYS_OFF, false) || isVideoTemplateActive || isMediaRecorderActive;
+                  return prefs.getInt(KEY_MODE, 0);
               }
 
-              private static void applyEisOnly(Object builderObj) {
-                  if (!(builderObj instanceof CaptureRequest.Builder)) return;
-                  CaptureRequest.Builder builder = (CaptureRequest.Builder) builderObj;
+              private static String getTargetModel() {
+                  int mode = getMode();
+                  if (mode == 1 || mode == 2) {
+                      return "Galaxy S25 Ultra";
+                  }
+                  return "SM-S938B";
+              }
+
+              private static String getTargetMake() {
+                  int mode = getMode();
+                  if (mode == 2) {
+                      return "";
+                  }
+                  return "samsung";
+              }
+
+              private static void patchBuildFields() {
                   try {
-                      builder.set(
-                          CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
-                          CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF
-                      );
+                      XposedHelpers.setStaticObjectField(Build.class, "MODEL", getTargetModel());
+                      XposedHelpers.setStaticObjectField(Build.class, "MANUFACTURER", getTargetMake());
                   } catch (Throwable ignored) {}
-                  try {
-                      builder.set(
-                          CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
-                          CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON
-                      );
-                  } catch (Throwable ignored) {}
+              }
+
+              private static void replaceModelInPlace(byte[] buf, int off, int len) {
+                  if (buf == null || len < 8 || off < 0 || off + len > buf.length) return;
+                  if (!"SM-S938B".equals(getTargetModel())) return;
+
+                  int scanLimit = off + Math.min(len, 65536) - 8;
+                  for (int i = off; i <= scanLimit; i++) {
+                      if (buf[i] == OLD_MODEL_BYTES[0]
+                              && buf[i + 1] == OLD_MODEL_BYTES[1]
+                              && buf[i + 2] == OLD_MODEL_BYTES[2]
+                              && buf[i + 3] == OLD_MODEL_BYTES[3]
+                              && buf[i + 4] == OLD_MODEL_BYTES[4]
+                              && buf[i + 5] == OLD_MODEL_BYTES[5]
+                              && buf[i + 6] == OLD_MODEL_BYTES[6]
+                              && buf[i + 7] == OLD_MODEL_BYTES[7]) {
+                          System.arraycopy(NEW_MODEL_BYTES, 0, buf, i, 8);
+                          i += 7;
+                      }
+                  }
               }
 
               @Override
               public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
                   if (MODULE_PKG.equals(lpparam.packageName)) return;
-                  XposedBridge.log("EisOnlyRecorder: Loaded in " + lpparam.packageName);
 
+                  XposedBridge.log("S25ExifSpoof: Loaded in " + lpparam.packageName);
+                  patchBuildFields();
+
+                  // 1. Hook SystemProperties.get(String) & get(String, String)
+                  try {
+                      Class<?> sysProps = XposedHelpers.findClass("android.os.SystemProperties", lpparam.classLoader);
+                      XC_MethodHook propHook = new XC_MethodHook() {
+                          @Override
+                          protected void afterHookedMethod(MethodHookParam param) {
+                              String key = (String) param.args[0];
+                              if (key == null) return;
+                              if (key.equals("ro.product.model")
+                                      || key.equals("ro.product.vendor.model")
+                                      || key.equals("ro.product.system.model")
+                                      || key.equals("ro.product.odm.model")) {
+                                  param.setResult(getTargetModel());
+                              } else if (key.equals("ro.product.manufacturer")
+                                      || key.equals("ro.product.vendor.manufacturer")
+                                      || key.equals("ro.product.system.manufacturer")
+                                      || key.equals("ro.product.odm.manufacturer")) {
+                                  param.setResult(getTargetMake());
+                              }
+                          }
+                      };
+                      XposedHelpers.findAndHookMethod(sysProps, "get", String.class, propHook);
+                      XposedHelpers.findAndHookMethod(sysProps, "get", String.class, String.class, propHook);
+                  } catch (Throwable ignored) {}
+
+                  // 2. Hook ExifInterface.setAttribute & saveAttributes
                   try {
                       XposedHelpers.findAndHookMethod(
-                          "android.hardware.camera2.impl.CameraDeviceImpl",
-                          lpparam.classLoader,
-                          "createCaptureRequest",
+                          ExifInterface.class,
+                          "setAttribute",
+                          String.class,
+                          String.class,
+                          new XC_MethodHook() {
+                              @Override
+                              protected void beforeHookedMethod(MethodHookParam param) {
+                                  String tag = (String) param.args[0];
+                                  if (ExifInterface.TAG_MODEL.equals(tag)) {
+                                      param.args[1] = getTargetModel();
+                                  } else if (ExifInterface.TAG_MAKE.equals(tag)) {
+                                      param.args[1] = getTargetMake();
+                                  }
+                              }
+                          }
+                      );
+
+                      XposedHelpers.findAndHookMethod(
+                          ExifInterface.class,
+                          "saveAttributes",
+                          new XC_MethodHook() {
+                              @Override
+                              protected void beforeHookedMethod(MethodHookParam param) {
+                                  ExifInterface exif = (ExifInterface) param.thisObject;
+                                  exif.setAttribute(ExifInterface.TAG_MODEL, getTargetModel());
+                                  exif.setAttribute(ExifInterface.TAG_MAKE, getTargetMake());
+                              }
+                          }
+                      );
+                  } catch (Throwable ignored) {}
+
+                  // 3. Patch binary EXIF / MP4 header bytes written by native Samsung HAL
+                  try {
+                      XposedHelpers.findAndHookMethod(
+                          FileOutputStream.class,
+                          "write",
+                          byte[].class,
+                          int.class,
                           int.class,
                           new XC_MethodHook() {
                               @Override
-                              protected void afterHookedMethod(MethodHookParam param) {
-                                  int template = (int) param.args[0];
-                                  if (template == CameraDevice.TEMPLATE_RECORD
-                                          || template == CameraDevice.TEMPLATE_VIDEO_SNAPSHOT) {
-                                      isVideoTemplateActive = true;
-                                  } else if ((template == CameraDevice.TEMPLATE_PREVIEW
-                                          || template == CameraDevice.TEMPLATE_STILL_CAPTURE)
-                                          && !isMediaRecorderActive) {
-                                      isVideoTemplateActive = false;
-                                  }
-                                  if (shouldForceEisOnly()) applyEisOnly(param.getResult());
+                              protected void beforeHookedMethod(MethodHookParam param) {
+                                  byte[] buf = (byte[]) param.args[0];
+                                  int off = (int) param.args[1];
+                                  int len = (int) param.args[2];
+                                  replaceModelInPlace(buf, off, len);
                               }
                           }
                       );
-                  } catch (Throwable ignored) {}
 
-                  try {
                       XposedHelpers.findAndHookMethod(
-                          "android.hardware.camera2.impl.CameraDeviceImpl",
-                          lpparam.classLoader,
-                          "close",
+                          FileOutputStream.class,
+                          "write",
+                          byte[].class,
                           new XC_MethodHook() {
                               @Override
                               protected void beforeHookedMethod(MethodHookParam param) {
-                                  isVideoTemplateActive = false;
-                                  isMediaRecorderActive = false;
-                              }
-                          }
-                      );
-                  } catch (Throwable ignored) {}
-
-                  try {
-                      XposedHelpers.findAndHookMethod(
-                          CaptureRequest.Builder.class,
-                          "set",
-                          CaptureRequest.Key.class,
-                          Object.class,
-                          new XC_MethodHook() {
-                              @Override
-                              protected void beforeHookedMethod(MethodHookParam param) {
-                                  CaptureRequest.Key<?> key = (CaptureRequest.Key<?>) param.args[0];
-                                  if (key == null) return;
-                                  Object val = param.args[1];
-
-                                  if (CaptureRequest.CONTROL_CAPTURE_INTENT.equals(key) && val instanceof Integer) {
-                                      int intent = (Integer) val;
-                                      if (intent == CameraMetadata.CONTROL_CAPTURE_INTENT_VIDEO_RECORD
-                                              || intent == CameraMetadata.CONTROL_CAPTURE_INTENT_VIDEO_SNAPSHOT) {
-                                          isVideoTemplateActive = true;
-                                      } else if (!isMediaRecorderActive) {
-                                          isVideoTemplateActive = false;
-                                      }
-                                  }
-
-                                  if (!shouldForceEisOnly()) return;
-
-                                  // Force OIS OFF
-                                  if (CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE.equals(key)) {
-                                      param.args[1] = CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF;
-                                      return;
-                                  }
-
-                                  // Force EIS ON
-                                  if (CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE.equals(key)) {
-                                      param.args[1] = CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON;
-                                      return;
-                                  }
-
-                                  String keyName = key.getName().toLowerCase(Locale.ROOT);
-                                  if ((keyName.contains("opticalstabilization") || keyName.contains(".ois"))
-                                          && val instanceof Integer) {
-                                      param.args[1] = 0;
-                                  } else if ((keyName.contains("videostabilization") || keyName.contains("vdis"))
-                                          && val instanceof Integer && ((Integer) val) == 0) {
-                                      param.args[1] = 1;
+                                  byte[] buf = (byte[]) param.args[0];
+                                  if (buf != null) {
+                                      replaceModelInPlace(buf, 0, buf.length);
                                   }
                               }
                           }
                       );
-                  } catch (Throwable ignored) {}
-
-                  try {
-                      XposedHelpers.findAndHookMethod(
-                          CaptureRequest.Builder.class,
-                          "build",
-                          new XC_MethodHook() {
-                              @Override
-                              protected void beforeHookedMethod(MethodHookParam param) {
-                                  if (shouldForceEisOnly()) applyEisOnly(param.thisObject);
-                              }
-                          }
-                      );
-                  } catch (Throwable ignored) {}
-
-                  try {
-                      XposedHelpers.findAndHookMethod(
-                          MediaRecorder.class,
-                          "start",
-                          new XC_MethodHook() {
-                              @Override
-                              protected void beforeHookedMethod(MethodHookParam param) {
-                                  isMediaRecorderActive = true;
-                              }
-                          }
-                      );
-                      XC_MethodHook stopHook = new XC_MethodHook() {
-                          @Override
-                          protected void afterHookedMethod(MethodHookParam param) {
-                              isMediaRecorderActive = false;
-                              isVideoTemplateActive = false;
-                          }
-                      };
-                      XposedHelpers.findAndHookMethod(MediaRecorder.class, "stop", stopHook);
-                      XposedHelpers.findAndHookMethod(MediaRecorder.class, "reset", stopHook);
-                      XposedHelpers.findAndHookMethod(MediaRecorder.class, "release", stopHook);
                   } catch (Throwable ignored) {}
               }
           }
           EOF
 
-          cat << 'EOF' > oisoff_build/app/src/main/java/io/github/dias/oisoff/MainActivity.java
-          package io.github.dias.oisoff;
+          cat << 'EOF' > s25exif_build/app/src/main/java/io/github/dias/s25exif/MainActivity.java
+          package io.github.dias.s25exif;
 
           import android.app.Activity;
           import android.content.Context;
@@ -344,8 +341,8 @@ jobs:
           import android.widget.Toast;
 
           public class MainActivity extends Activity {
-              private static final String PREF_NAME = "ois_prefs";
-              private static final String KEY_ALWAYS_OFF = "always_off";
+              private static final String PREF_NAME = "s25_exif_prefs";
+              private static final String KEY_MODE = "spoof_mode";
 
               @SuppressWarnings("deprecation")
               private SharedPreferences getModulePrefs() {
@@ -360,7 +357,7 @@ jobs:
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   SharedPreferences prefs = getModulePrefs();
-                  boolean alwaysOff = prefs.getBoolean(KEY_ALWAYS_OFF, false);
+                  int mode = prefs.getInt(KEY_MODE, 0);
 
                   LinearLayout root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
@@ -369,14 +366,14 @@ jobs:
                   root.setPadding(pad, pad * 2, pad, pad);
 
                   TextView title = new TextView(this);
-                  title.setText("EIS Only Recorder (OIS Off + EIS On)");
+                  title.setText("S25 Ultra Camera EXIF (Vector)");
                   title.setTextColor(Color.WHITE);
                   title.setTextSize(20f);
                   title.setTypeface(Typeface.DEFAULT_BOLD);
                   root.addView(title);
 
                   TextView subtitle = new TextView(this);
-                  subtitle.setText("\nTarget: Samsung Camera (com.sec.android.app.camera)\nForces OIS OFF (0) and EIS ON (1) at Camera2 HAL.\n");
+                  subtitle.setText("\nMengubah metadata foto & video dari SM-G998B ke Galaxy S25 Ultra.\nPilih tampilan di Details Samsung Gallery:\n");
                   subtitle.setTextColor(Color.parseColor("#B0B8C4"));
                   subtitle.setTextSize(14f);
                   root.addView(subtitle);
@@ -384,32 +381,40 @@ jobs:
                   RadioGroup group = new RadioGroup(this);
                   group.setOrientation(RadioGroup.VERTICAL);
 
-                  RadioButton rbRecordingOnly = new RadioButton(this);
-                  rbRecordingOnly.setId(1001);
-                  rbRecordingOnly.setText("OIS Off + EIS On While Recording (Recommended)");
-                  rbRecordingOnly.setTextColor(Color.WHITE);
-                  rbRecordingOnly.setTextSize(15f);
+                  RadioButton rb0 = new RadioButton(this);
+                  rb0.setId(2000);
+                  rb0.setText("Samsung SM-S938B (Asli S25 Ultra - Rekomendasi)");
+                  rb0.setTextColor(Color.WHITE);
+                  rb0.setTextSize(15f);
 
-                  RadioButton rbAlwaysOff = new RadioButton(this);
-                  rbAlwaysOff.setId(1002);
-                  rbAlwaysOff.setText("Always OIS Off + EIS On in Camera");
-                  rbAlwaysOff.setTextColor(Color.WHITE);
-                  rbAlwaysOff.setTextSize(15f);
+                  RadioButton rb1 = new RadioButton(this);
+                  rb1.setId(2001);
+                  rb1.setText("Samsung Galaxy S25 Ultra");
+                  rb1.setTextColor(Color.WHITE);
+                  rb1.setTextSize(15f);
 
-                  group.addView(rbRecordingOnly);
-                  group.addView(rbAlwaysOff);
-                  group.check(alwaysOff ? 1002 : 1001);
+                  RadioButton rb2 = new RadioButton(this);
+                  rb2.setId(2002);
+                  rb2.setText("Galaxy S25 Ultra (Tanpa tulisan Samsung)");
+                  rb2.setTextColor(Color.WHITE);
+                  rb2.setTextSize(15f);
+
+                  group.addView(rb0);
+                  group.addView(rb1);
+                  group.addView(rb2);
+                  group.check(mode == 1 ? 2001 : (mode == 2 ? 2002 : 2000));
                   root.addView(group);
 
                   TextView note = new TextView(this);
-                  note.setText("\n1. Enable module in Vector Manager.\n2. Scope Samsung Camera (com.sec.android.app.camera).\n3. Force-stop Camera once after changing settings.\n4. Use 'Always OIS Off + EIS On' if S21 Ultra HAL locks stabilization at startup.");
+                  note.setText("\nLangkah Penggunaan:\n1. Aktifkan modul di Vector Manager.\n2. Pastikan scope Samsung Camera (com.sec.android.app.camera) tercentang.\n3. Paksa berhenti (Force Stop) aplikasi Kamera setelah mengganti pilihan.");
                   note.setTextColor(Color.parseColor("#8E99A8"));
                   note.setTextSize(13f);
                   root.addView(note);
 
                   group.setOnCheckedChangeListener((g, checkedId) -> {
-                      prefs.edit().putBoolean(KEY_ALWAYS_OFF, checkedId == 1002).apply();
-                      Toast.makeText(this, "Saved. Force-stop Camera app to apply.", Toast.LENGTH_SHORT).show();
+                      int selected = (checkedId == 2001) ? 1 : (checkedId == 2002 ? 2 : 0);
+                      prefs.edit().putInt(KEY_MODE, selected).apply();
+                      Toast.makeText(this, "Tersimpan. Paksa berhenti Kamera untuk menerapkan.", Toast.LENGTH_SHORT).show();
                   });
 
                   setContentView(root);
@@ -418,12 +423,12 @@ jobs:
           EOF
 
       - name: Build Debug APK
-        working-directory: oisoff_build
+        working-directory: s25exif_build
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload Module APK
         uses: actions/upload-artifact@v4
         with:
-          name: Vector-EIS-Only-Recorder-APK
-          path: oisoff_build/app/build/outputs/apk/debug/*.apk
+          name: Vector-S25-Ultra-EXIF-APK
+          path: s25exif_build/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
