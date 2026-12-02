@@ -70,8 +70,8 @@ jobs:
                   applicationId "io.github.dias.s25exif"
                   minSdk 29
                   targetSdk 34
-                  versionCode 4
-                  versionName "2.0.0"
+                  versionCode 5
+                  versionName "2.0.1"
               }
               buildTypes {
                   release {
@@ -158,7 +158,6 @@ jobs:
           import android.graphics.Color;
           import android.hardware.camera2.CaptureRequest;
           import android.media.ExifInterface;
-          import android.media.MediaMetadataRetriever;
           import android.media.MediaScannerConnection;
           import android.net.Uri;
           import android.os.Build;
@@ -200,6 +199,7 @@ jobs:
               private static final String LENS_ULTRAWIDE = "Ultra wide lens - 13mm";
               private static final String LENS_TELE_3X = "Telephoto lens - 67mm";
               private static final String LENS_TELE_5X = "Super telephoto lens - 111mm";
+              private static final String MP4_LENS_MARKER = "S25LENS:";
 
               private static final ConcurrentHashMap<String, Long> RECENTLY_PATCHED = new ConcurrentHashMap<>();
               private static final ConcurrentHashMap<String, String> FILE_LENS_CACHE = new ConcurrentHashMap<>();
@@ -282,32 +282,28 @@ jobs:
                   try {
                       ExifInterface exif = new ExifInterface(file);
 
-                      // Detect lens from 35mm focal length or physical focal length
-                      int mm35 = exif.getAttributeInt(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0);
+                      int mm35 = exif.getAttributeInt("FocalLengthIn35mmFilm", 0);
                       String detectedLens = (mm35 > 0) ? lensFrom35mmEquiv(mm35) : activeLensLabel;
                       FILE_LENS_CACHE.put(file.getAbsolutePath(), detectedLens);
 
-                      // Set Model = "Galaxy S25 Ultra" and remove Make ("samsung") so Gallery shows "Galaxy S25 Ultra"
-                      exif.setAttribute(ExifInterface.TAG_MODEL, TARGET_MODEL_NAME);
+                      exif.setAttribute("Model", TARGET_MODEL_NAME);
                       if (shouldShowSamsungPrefix()) {
-                          exif.setAttribute(ExifInterface.TAG_MAKE, "samsung");
+                          exif.setAttribute("Make", "samsung");
                       } else {
-                          exif.setAttribute(ExifInterface.TAG_MAKE, null);
+                          exif.setAttribute("Make", null);
                       }
 
-                      // Store lens label in standard EXIF LensModel
-                      exif.setAttribute(ExifInterface.TAG_LENS_MODEL, detectedLens);
+                      exif.setAttribute("LensModel", detectedLens);
 
-                      // Main 1x lens: convert 24mm -> 23mm and F1.8 -> F1.7
                       if (LENS_WIDE.equals(detectedLens)) {
                           if (mm35 == 24) {
-                              exif.setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, "23");
+                              exif.setAttribute("FocalLengthIn35mmFilm", "23");
                           }
                           if (shouldSpoofF17()) {
-                              String fNum = exif.getAttribute(ExifInterface.TAG_F_NUMBER);
+                              String fNum = exif.getAttribute("FNumber");
                               if (fNum != null && (fNum.trim().startsWith("1.8") || "1.80".equals(fNum.trim()))) {
-                                  exif.setAttribute(ExifInterface.TAG_F_NUMBER, "1.7");
-                                  exif.setAttribute(ExifInterface.TAG_APERTURE_VALUE, "153/100");
+                                  exif.setAttribute("FNumber", "1.7");
+                                  exif.setAttribute("ApertureValue", "153/100");
                               }
                           }
                       }
@@ -318,8 +314,6 @@ jobs:
                   }
               }
 
-              // MP4 box/atom tree rewriter: updates com.android.model / ©mod to "Galaxy S25 Ultra"
-              // and removes/blanks "samsung" manufacturer atom cleanly without corrupting mdat.
               private static void patchMp4Metadata(File file, String lensLabel) {
                   FILE_LENS_CACHE.put(file.getAbsolutePath(), lensLabel);
                   try (RandomAccessFile raf = new RandomAccessFile(file, "rw")) {
@@ -356,47 +350,51 @@ jobs:
                           pos += boxSize;
                       }
 
-                      if (moovOffset < 0 || moovSize <= 8 || moovSize > 16 * 1024 * 1024L) {
-                          return;
+                      if (moovOffset > 0 && moovSize > 8 && moovSize <= 16 * 1024 * 1024L && moovOffset > mdatOffset) {
+                          long readLen = fileLen - moovOffset;
+                          if (readLen <= 20 * 1024 * 1024L) {
+                              byte[] moovAndTail = new byte[(int) readLen];
+                              raf.seek(moovOffset);
+                              raf.readFully(moovAndTail);
+
+                              byte[] rebuiltMoov = rewriteMp4Box(moovAndTail, 0, (int) moovSize, "moov");
+                              if (rebuiltMoov != null) {
+                                  int tailLen = (int) (readLen - moovSize);
+                                  raf.seek(moovOffset);
+                                  raf.write(rebuiltMoov);
+                                  if (tailLen > 0) {
+                                      raf.write(moovAndTail, (int) moovSize, tailLen);
+                                  }
+                                  raf.setLength(moovOffset + rebuiltMoov.length + tailLen);
+                              }
+                          }
                       }
 
-                      // Read moov + any trailing SEFT block if moov is at the end of the file
-                      long readLen = (moovOffset > mdatOffset) ? (fileLen - moovOffset) : moovSize;
-                      if (readLen > 20 * 1024 * 1024L) readLen = moovSize;
-
-                      byte[] moovAndTail = new byte[(int) readLen];
-                      raf.seek(moovOffset);
-                      raf.readFully(moovAndTail);
-
-                      byte[] rebuiltMoov = rewriteMp4Box(
-                          moovAndTail,
-                          0,
-                          (int) moovSize,
-                          "moov",
-                          lensLabel
-                      );
-                      if (rebuiltMoov == null) return;
-
-                      // Only rewrite in-place when moov is after mdat (standard Android/Samsung MP4)
-                      // so mdat sample chunk offsets stay 100% intact.
-                      if (moovOffset > mdatOffset) {
-                          int tailLen = (int) (readLen - moovSize);
-                          raf.seek(moovOffset);
-                          raf.write(rebuiltMoov);
-                          if (tailLen > 0) {
-                              raf.write(moovAndTail, (int) moovSize, tailLen);
-                          }
-                          raf.setLength(moovOffset + rebuiltMoov.length + tailLen);
+                      // Append standard MP4 'free' atom at EOF storing active lens label persistently
+                      long currentLen = raf.length();
+                      int checkLen = (int) Math.min(currentLen, 128L);
+                      byte[] tailCheck = new byte[checkLen];
+                      raf.seek(currentLen - checkLen);
+                      raf.readFully(tailCheck);
+                      String tailText = new String(tailCheck, StandardCharsets.UTF_8);
+                      if (!tailText.contains(MP4_LENS_MARKER)) {
+                          byte[] payload = (MP4_LENS_MARKER + lensLabel).getBytes(StandardCharsets.UTF_8);
+                          int freeBoxSize = 8 + payload.length;
+                          ByteBuffer freeBox = ByteBuffer.allocate(freeBoxSize).order(ByteOrder.BIG_ENDIAN);
+                          freeBox.putInt(freeBoxSize);
+                          freeBox.put("free".getBytes(StandardCharsets.ISO_8859_1));
+                          freeBox.put(payload);
+                          raf.seek(currentLen);
+                          raf.write(freeBox.array());
                       }
                   } catch (Throwable t) {
                       XposedBridge.log("S25ExifSpoof: MP4 patch error: " + t.getMessage());
                   }
               }
 
-              private static byte[] rewriteMp4Box(byte[] src, int offset, int length, String boxType, String lensLabel) {
+              private static byte[] rewriteMp4Box(byte[] src, int offset, int length, String boxType) {
                   if (length < 8 || offset + length > src.length) return null;
 
-                  // Leaf 'data' box inside iTunes/Android metadata ilst
                   if ("data".equals(boxType) && length >= 16) {
                       int payloadOffset = offset + 16;
                       int payloadLen = length - 16;
@@ -415,14 +413,13 @@ jobs:
                           ByteBuffer out = ByteBuffer.allocate(newBoxSize).order(ByteOrder.BIG_ENDIAN);
                           out.putInt(newBoxSize);
                           out.put(boxType.getBytes(StandardCharsets.ISO_8859_1));
-                          out.put(src, offset + 8, 8); // preserve data type & locale flags
+                          out.put(src, offset + 8, 8);
                           out.put(repBytes);
                           return out.array();
                       }
                       return null;
                   }
 
-                  // Container boxes that hold child boxes
                   boolean isContainer = "moov".equals(boxType)
                           || "udta".equals(boxType)
                           || "meta".equals(boxType)
@@ -435,7 +432,6 @@ jobs:
                       return null;
                   }
 
-                  // 'meta' FullBox starts with 4-byte version/flags after 8-byte header
                   int headerSize = "meta".equals(boxType) ? 12 : 8;
                   if (length < headerSize) return null;
 
@@ -447,11 +443,10 @@ jobs:
                   while (cursor + 8 <= end) {
                       int childSize = ByteBuffer.wrap(src, cursor, 4).order(ByteOrder.BIG_ENDIAN).getInt();
                       if (childSize < 8 || cursor + childSize > end) {
-                          // Not a valid child box stream; abort container rewrite safely
                           return null;
                       }
                       String childType = new String(src, cursor + 4, 4, StandardCharsets.ISO_8859_1);
-                      byte[] rewrittenChild = rewriteMp4Box(src, cursor, childSize, childType, lensLabel);
+                      byte[] rewrittenChild = rewriteMp4Box(src, cursor, childSize, childType);
                       if (rewrittenChild != null) {
                           anyChildChanged = true;
                           childrenOut.write(rewrittenChild, 0, rewrittenChild.length);
@@ -566,7 +561,6 @@ jobs:
                       return;
                   }
 
-                  // Check if Gallery already rendered a native lens line
                   for (int i = 0; i < parent.getChildCount(); i++) {
                       View child = parent.getChildAt(i);
                       if (child instanceof TextView && child != deviceTv) {
@@ -616,20 +610,39 @@ jobs:
 
                       File f = new File(foundPath);
                       if (f.exists()) {
-                          try {
-                              ExifInterface exif = new ExifInterface(f);
-                              String lm = exif.getAttribute(ExifInterface.TAG_LENS_MODEL);
-                              if (lm != null && lm.contains("lens - ")) {
-                                  FILE_LENS_CACHE.put(foundPath, lm);
-                                  return lm;
-                              }
-                              int mm35 = exif.getAttributeInt(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0);
-                              if (mm35 > 0) {
-                                  String resolved = lensFrom35mmEquiv(mm35);
-                                  FILE_LENS_CACHE.put(foundPath, resolved);
-                                  return resolved;
-                              }
-                          } catch (Throwable ignored) {}
+                          String lower = f.getName().toLowerCase(Locale.ROOT);
+                          if (lower.endsWith(".mp4") && f.length() > 32) {
+                              try (RandomAccessFile raf = new RandomAccessFile(f, "r")) {
+                                  int tailLen = (int) Math.min(f.length(), 128L);
+                                  byte[] tail = new byte[tailLen];
+                                  raf.seek(f.length() - tailLen);
+                                  raf.readFully(tail);
+                                  String tailStr = new String(tail, StandardCharsets.UTF_8);
+                                  int idx = tailStr.indexOf(MP4_LENS_MARKER);
+                                  if (idx >= 0) {
+                                      String extracted = tailStr.substring(idx + MP4_LENS_MARKER.length()).trim();
+                                      if (extracted.contains("lens - ")) {
+                                          FILE_LENS_CACHE.put(foundPath, extracted);
+                                          return extracted;
+                                      }
+                                  }
+                              } catch (Throwable ignored) {}
+                          } else {
+                              try {
+                                  ExifInterface exif = new ExifInterface(f);
+                                  String lm = exif.getAttribute("LensModel");
+                                  if (lm != null && lm.contains("lens - ")) {
+                                      FILE_LENS_CACHE.put(foundPath, lm);
+                                      return lm;
+                                  }
+                                  int mm35 = exif.getAttributeInt("FocalLengthIn35mmFilm", 0);
+                                  if (mm35 > 0) {
+                                      String resolved = lensFrom35mmEquiv(mm35);
+                                      FILE_LENS_CACHE.put(foundPath, resolved);
+                                      return resolved;
+                                  }
+                              } catch (Throwable ignored) {}
+                          }
                       }
                   }
                   return activeLensLabel;
@@ -666,7 +679,6 @@ jobs:
 
                   patchBuildFields();
 
-                  // Track active camera lens focal length in real time
                   if (CAMERA_PKG.equals(lpparam.packageName)) {
                       try {
                           XposedHelpers.findAndHookMethod(
@@ -743,29 +755,7 @@ jobs:
                       } catch (Throwable ignored) {}
                   }
 
-                  // Samsung Gallery hooks: ensure "Galaxy S25 Ultra" (no "Samsung") + lens line on photos & videos
                   if (GALLERY_PKG.equals(lpparam.packageName)) {
-                      try {
-                          XposedHelpers.findAndHookMethod(
-                              MediaMetadataRetriever.class,
-                              "extractMetadata",
-                              int.class,
-                              new XC_MethodHook() {
-                                  @Override
-                                  protected void afterHookedMethod(MethodHookParam param) {
-                                      Object res = param.getResult();
-                                      if (!(res instanceof String)) return;
-                                      String str = ((String) res).trim();
-                                      if ("samsung".equalsIgnoreCase(str) && !shouldShowSamsungPrefix()) {
-                                          param.setResult(null);
-                                      } else if (str.contains("SM-G998") || str.contains("SM-S938")) {
-                                          param.setResult(TARGET_MODEL_NAME);
-                                      }
-                                  }
-                              }
-                          );
-                      } catch (Throwable ignored) {}
-
                       try {
                           XposedHelpers.findAndHookMethod(
                               TextView.class,
@@ -802,7 +792,6 @@ jobs:
                       } catch (Throwable ignored) {}
                   }
 
-                  // SystemProperties fallback
                   try {
                       Class<?> sysProps = XposedHelpers.findClass("android.os.SystemProperties", lpparam.classLoader);
                       XC_MethodHook propHook = new XC_MethodHook() {
@@ -875,7 +864,7 @@ jobs:
                   root.setPadding(pad, pad * 2, pad, pad);
 
                   TextView title = new TextView(this);
-                  title.setText("S25 Ultra Camera EXIF v2.0 (One UI 9)");
+                  title.setText("S25 Ultra Camera EXIF v2.0.1 (One UI 9)");
                   title.setTextColor(Color.WHITE);
                   title.setTextSize(20f);
                   title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -909,7 +898,7 @@ jobs:
                   root.addView(cbSamsung);
 
                   TextView note = new TextView(this);
-                  note.setText("\nPenting:\n1. Di Vector Manager, pastikan DUA aplikasi tercentang di Scope:\n   • Samsung Camera (com.sec.android.app.camera)\n   • Samsung Gallery (com.sec.android.gallery3d)\n2. Force Stop Kamera & Gallery setelah menginstal v2.0.");
+                  note.setText("\nPenting:\n1. Di Vector Manager, pastikan DUA aplikasi tercentang di Scope:\n   • Samsung Camera (com.sec.android.app.camera)\n   • Samsung Gallery (com.sec.android.gallery3d)\n2. Force Stop Kamera & Gallery setelah menginstal v2.0.1.");
                   note.setTextColor(Color.parseColor("#72EFDD"));
                   note.setTextSize(13f);
                   root.addView(note);
