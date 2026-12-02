@@ -70,8 +70,8 @@ jobs:
                   applicationId "io.github.dias.s25exif"
                   minSdk 29
                   targetSdk 34
-                  versionCode 5
-                  versionName "2.0.1"
+                  versionCode 6
+                  versionName "2.0.2"
               }
               buildTypes {
                   release {
@@ -167,6 +167,7 @@ jobs:
           import android.util.TypedValue;
           import android.view.View;
           import android.view.ViewGroup;
+          import android.view.ViewParent;
           import android.widget.LinearLayout;
           import android.widget.TextView;
           import java.io.ByteArrayOutputStream;
@@ -370,7 +371,6 @@ jobs:
                           }
                       }
 
-                      // Append standard MP4 'free' atom at EOF storing active lens label persistently
                       long currentLen = raf.length();
                       int checkLen = (int) Math.min(currentLen, 128L);
                       byte[] tailCheck = new byte[checkLen];
@@ -493,8 +493,6 @@ jobs:
                       patchMp4Metadata(file, capturedLens);
                   }
 
-                  XposedBridge.log("S25ExifSpoof: Patched " + file.getName() + " -> " + getDisplayDeviceTitle() + " | " + capturedLens);
-
                   if (triggerRescan && appContext != null && !file.getName().startsWith(".pending")) {
                       try {
                           MediaScannerConnection.scanFile(appContext, new String[]{absPath}, null, null);
@@ -549,20 +547,47 @@ jobs:
 
               private static void injectLensSubtitleIfMissing(TextView deviceTv, String lensText) {
                   if (!shouldShowLensLine() || lensText == null || lensText.isEmpty()) return;
-                  if (!(deviceTv.getParent() instanceof ViewGroup)) return;
+                  ViewParent p = deviceTv.getParent();
+                  if (!(p instanceof ViewGroup)) return;
 
-                  ViewGroup parent = (ViewGroup) deviceTv.getParent();
+                  ViewGroup parent = (ViewGroup) p;
                   final String lensTag = "s25_lens_subtitle_tv";
 
-                  View existing = parent.findViewWithTag(lensTag);
+                  // Place lens line in the vertical parent container right BELOW the "Galaxy S25 Ultra" row
+                  // so it does not appear horizontally next to "Motion photo" / "Pro video" badges.
+                  ViewGroup targetContainer = parent;
+                  View anchorView = deviceTv;
+
+                  boolean parentIsHorizontal = (parent instanceof LinearLayout)
+                          && ((LinearLayout) parent).getOrientation() == LinearLayout.HORIZONTAL;
+
+                  if (parentIsHorizontal || parent.getChildCount() > 1) {
+                      ViewParent gp = parent.getParent();
+                      if (gp instanceof ViewGroup) {
+                          targetContainer = (ViewGroup) gp;
+                          anchorView = parent;
+                      }
+                  }
+
+                  View existing = targetContainer.findViewWithTag(lensTag);
                   if (existing instanceof TextView) {
                       ((TextView) existing).setText(lensText);
                       existing.setVisibility(View.VISIBLE);
                       return;
                   }
 
-                  for (int i = 0; i < parent.getChildCount(); i++) {
-                      View child = parent.getChildAt(i);
+                  View root = deviceTv.getRootView();
+                  if (root != null) {
+                      View rootExisting = root.findViewWithTag(lensTag);
+                      if (rootExisting instanceof TextView) {
+                          ((TextView) rootExisting).setText(lensText);
+                          rootExisting.setVisibility(View.VISIBLE);
+                          return;
+                      }
+                  }
+
+                  for (int i = 0; i < targetContainer.getChildCount(); i++) {
+                      View child = targetContainer.getChildAt(i);
                       if (child instanceof TextView && child != deviceTv) {
                           CharSequence cs = ((TextView) child).getText();
                           if (cs != null) {
@@ -575,29 +600,38 @@ jobs:
                       }
                   }
 
-                  int idx = parent.indexOfChild(deviceTv);
+                  int idx = targetContainer.indexOfChild(anchorView);
                   if (idx < 0) return;
 
+                  float density = deviceTv.getResources().getDisplayMetrics().density;
                   TextView lensTv = new TextView(deviceTv.getContext());
                   lensTv.setTag(lensTag);
                   lensTv.setText(lensText);
-                  lensTv.setTextColor(Color.parseColor("#B8BEC8"));
-                  lensTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, deviceTv.getTextSize() * 0.86f);
+                  lensTv.setTextColor(Color.parseColor("#C8CDD6"));
+                  lensTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, deviceTv.getTextSize() * 0.85f);
                   lensTv.setPadding(
-                      deviceTv.getPaddingLeft(),
-                      (int) (2 * deviceTv.getResources().getDisplayMetrics().density),
-                      deviceTv.getPaddingRight(),
-                      (int) (2 * deviceTv.getResources().getDisplayMetrics().density)
+                      anchorView.getPaddingLeft() + (anchorView == deviceTv ? 0 : deviceTv.getPaddingLeft()),
+                      (int) (2 * density),
+                      anchorView.getPaddingRight(),
+                      (int) (2 * density)
                   );
 
-                  if (parent instanceof LinearLayout) {
+                  if (targetContainer instanceof LinearLayout) {
                       LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                           ViewGroup.LayoutParams.WRAP_CONTENT,
                           ViewGroup.LayoutParams.WRAP_CONTENT
                       );
-                      parent.addView(lensTv, idx + 1, lp);
+                      ViewGroup.LayoutParams anchorLp = anchorView.getLayoutParams();
+                      if (anchorLp instanceof ViewGroup.MarginLayoutParams) {
+                          ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) anchorLp;
+                          lp.leftMargin = mlp.leftMargin;
+                          lp.rightMargin = mlp.rightMargin;
+                          lp.setMarginStart(mlp.getMarginStart());
+                          lp.setMarginEnd(mlp.getMarginEnd());
+                      }
+                      targetContainer.addView(lensTv, idx + 1, lp);
                   } else {
-                      parent.addView(lensTv, idx + 1);
+                      targetContainer.addView(lensTv, idx + 1);
                   }
               }
 
@@ -864,7 +898,7 @@ jobs:
                   root.setPadding(pad, pad * 2, pad, pad);
 
                   TextView title = new TextView(this);
-                  title.setText("S25 Ultra Camera EXIF v2.0.1 (One UI 9)");
+                  title.setText("S25 Ultra Camera EXIF v2.0.2 (One UI 9)");
                   title.setTextColor(Color.WHITE);
                   title.setTextSize(20f);
                   title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -898,7 +932,7 @@ jobs:
                   root.addView(cbSamsung);
 
                   TextView note = new TextView(this);
-                  note.setText("\nPenting:\n1. Di Vector Manager, pastikan DUA aplikasi tercentang di Scope:\n   • Samsung Camera (com.sec.android.app.camera)\n   • Samsung Gallery (com.sec.android.gallery3d)\n2. Force Stop Kamera & Gallery setelah menginstal v2.0.1.");
+                  note.setText("\nPenting:\n1. Di Vector Manager, pastikan DUA aplikasi tercentang di Scope:\n   • Samsung Camera (com.sec.android.app.camera)\n   • Samsung Gallery (com.sec.android.gallery3d)\n2. Force Stop Kamera & Gallery setelah menginstal v2.0.2.");
                   note.setTextColor(Color.parseColor("#72EFDD"));
                   note.setTextSize(13f);
                   root.addView(note);
